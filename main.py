@@ -1,6 +1,37 @@
-# v1: Zero-stdlib-py-import 625-bit integer bitboard Akari (Light Up) solver.
+# v2: Zero-stdlib-py-import 625-bit integer bitboard Akari (Light Up) solver.
 import gc
-import sys
+
+gc.disable()
+try:
+    from posix import (
+        environ as _env,
+        listdir as _listdir,
+        open as _open,
+        read as _read,
+        write as _write,
+        close as _close,
+        _exit,
+        O_RDONLY as _ORD,
+        O_WRONLY as _OWR,
+        O_CREAT as _OCR,
+        O_TRUNC as _OTR,
+    )
+    _OB = 0
+except ImportError:
+    from nt import (
+        environ as _env,
+        listdir as _listdir,
+        open as _open,
+        read as _read,
+        write as _write,
+        close as _close,
+        _exit,
+        O_RDONLY as _ORD,
+        O_WRONLY as _OWR,
+        O_CREAT as _OCR,
+        O_TRUNC as _OTR,
+        O_BINARY as _OB,
+    )
 
 
 def solve_akari(raw):
@@ -57,7 +88,6 @@ def solve_akari(raw):
             else:
                 r += 1
 
-    bit_idx = {1 << u: u for u in range(n_white)}
     clues = []
     cell_clues = [0] * n_white
     clue_touch = 0
@@ -93,11 +123,13 @@ def solve_akari(raw):
                     while tmp:
                         b = tmp & -tmp
                         tmp ^= b
-                        cell_clues[bit_idx[b]] |= cbit
+                        cell_clues[b.bit_length() - 1] |= cbit
 
     n_clues = len(clues)
-    cbit_idx = {1 << i: i for i in range(n_clues)}
     init_c_mask = (1 << n_clues) - 1
+    vis_t = tuple(vis)
+    cc_t = tuple(cell_clues)
+    clues_t = tuple(clues)
 
     def propagate(b_mask, l_mask, a_mask, c_mask, f_queue, ban_mask):
         if ban_mask < 0:
@@ -112,9 +144,9 @@ def solve_akari(raw):
                 while rem:
                     rb = rem & -rem
                     rem ^= rb
-                    idx = bit_idx[rb]
-                    dirty_u |= vis[idx]
-                    dirty_c |= cell_clues[idx]
+                    idx = rb.bit_length() - 1
+                    dirty_u |= vis_t[idx]
+                    dirty_c |= cc_t[idx]
 
         while True:
             prev_a = a_mask
@@ -125,7 +157,7 @@ def solve_akari(raw):
                     if not (b_mask & lsb):
                         return None
                     continue
-                vu = vis[bit_idx[lsb]]
+                vu = vis_t[lsb.bit_length() - 1]
                 if b_mask & vu:
                     return None
                 b_mask |= lsb
@@ -138,12 +170,12 @@ def solve_akari(raw):
                 while rc:
                     rb = rc & -rc
                     rc ^= rb
-                    dirty_c |= cell_clues[bit_idx[rb]]
+                    dirty_c |= cc_t[rb.bit_length() - 1]
                 if dirty_u != all_white:
                     while removed:
                         rb = removed & -removed
                         removed ^= rb
-                        dirty_u |= vis[bit_idx[rb]]
+                        dirty_u |= vis_t[rb.bit_length() - 1]
 
             cm = dirty_c & c_mask
             dirty_c = 0
@@ -152,8 +184,7 @@ def solve_akari(raw):
                 while cm:
                     c_bit = cm & -cm
                     cm ^= c_bit
-                    ci = cbit_idx[c_bit]
-                    adj, req = clues[ci]
+                    adj, req = clues_t[c_bit.bit_length() - 1]
                     need = req - (b_mask & adj).bit_count()
                     if need < 0:
                         return None
@@ -173,7 +204,7 @@ def solve_akari(raw):
                         while ra:
                             nb = ra & -ra
                             ra ^= nb
-                            vm = vis[bit_idx[nb]]
+                            vm = vis_t[nb.bit_length() - 1]
                             s2 |= s1 & vm
                             s1 |= vm
                         a_mask &= ~(s2 & ~rem_adj)
@@ -183,12 +214,12 @@ def solve_akari(raw):
                     while rc:
                         rb = rc & -rc
                         rc ^= rb
-                        dirty_c |= cell_clues[bit_idx[rb]]
+                        dirty_c |= cc_t[rb.bit_length() - 1]
                     if dirty_u != all_white:
                         while removed:
                             rb = removed & -removed
                             removed ^= rb
-                            dirty_u |= vis[bit_idx[rb]]
+                            dirty_u |= vis_t[rb.bit_length() - 1]
 
             if f_queue or (dirty_c & c_mask):
                 continue
@@ -202,7 +233,7 @@ def solve_akari(raw):
             while scan:
                 lsb = scan & -scan
                 scan ^= lsb
-                cands = vis[bit_idx[lsb]] & a_mask
+                cands = vis_t[lsb.bit_length() - 1] & a_mask
                 if not cands:
                     return None
                 if not (cands & (cands - 1)):
@@ -227,7 +258,7 @@ def solve_akari(raw):
             while cm:
                 c_bit = cm & -cm
                 cm ^= c_bit
-                adj, req = clues[cbit_idx[c_bit]]
+                adj, req = clues_t[c_bit.bit_length() - 1]
                 rem_adj = a_mask & adj
                 if not rem_adj:
                     return None
@@ -250,7 +281,7 @@ def solve_akari(raw):
             while scan:
                 lsb = scan & -scan
                 scan ^= lsb
-                cands = vis[bit_idx[lsb]] & a_mask
+                cands = vis_t[lsb.bit_length() - 1] & a_mask
                 if not cands:
                     return None
                 cnt = cands.bit_count()
@@ -263,11 +294,11 @@ def solve_akari(raw):
         pick = best_cands & -best_cands
         rem_bc = best_cands ^ pick
         if rem_bc:
-            best_gain = (vis[bit_idx[pick]] & unlit).bit_count()
+            best_gain = (vis_t[pick.bit_length() - 1] & unlit).bit_count()
             while rem_bc:
                 cb = rem_bc & -rem_bc
                 rem_bc ^= cb
-                gain = (vis[bit_idx[cb]] & unlit).bit_count()
+                gain = (vis_t[cb.bit_length() - 1] & unlit).bit_count()
                 if gain > best_gain:
                     best_gain = gain
                     pick = cb
@@ -287,46 +318,36 @@ def solve_akari(raw):
         while ans:
             lsb = ans & -ans
             ans ^= lsb
-            rc_pk = id_pos[bit_idx[lsb]]
+            rc_pk = id_pos[lsb.bit_length() - 1]
             grid[rc_pk >> 8][rc_pk & 255] = 42  # '*'
 
     return b"\n".join(bytes(r) for r in grid) + b"\n"
 
 
 def main():
-    gc.disable()
-    is_win = sys.platform == "win32"
-    os_mod = __import__("nt" if is_win else "posix")
-    env = os_mod.environ
-    if is_win:
-        in_dir = env.get("MAKEFUN_INPUT_DIR", "/input")
-        out_dir = env.get("MAKEFUN_OUTPUT_DIR", "/output")
-        sep = "\\"
-        o_bin = os_mod.O_BINARY
-    else:
-        in_dir = env.get(b"MAKEFUN_INPUT_DIR", b"/input").decode()
-        out_dir = env.get(b"MAKEFUN_OUTPUT_DIR", b"/output").decode()
-        sep = "/"
-        o_bin = 0
+    eg = _env.get
+    in_dir = eg("MAKEFUN_INPUT_DIR") or eg(b"MAKEFUN_INPUT_DIR") or "/input"
+    out_dir = eg("MAKEFUN_OUTPUT_DIR") or eg(b"MAKEFUN_OUTPUT_DIR") or "/output"
+    if isinstance(in_dir, bytes):
+        in_dir = in_dir.decode()
+    if isinstance(out_dir, bytes):
+        out_dir = out_dir.decode()
 
-    fname = os_mod.listdir(in_dir)[0]
-    fd = os_mod.open(in_dir + sep + fname, os_mod.O_RDONLY | o_bin)
-    size = os_mod.fstat(fd).st_size
-    raw = os_mod.read(fd, size)
-    while len(raw) < size:
-        raw += os_mod.read(fd, size - len(raw))
-    os_mod.close(fd)
+    fname = _listdir(in_dir)[0]
+    fd = _open(in_dir + "/" + fname, _ORD | _OB)
+    raw = _read(fd, 4096)
+    _close(fd)
 
     out_bytes = solve_akari(raw)
     stem = fname[:-3] if fname.endswith(".in") else fname
-    ofd = os_mod.open(
-        out_dir + sep + stem + ".out",
-        os_mod.O_WRONLY | os_mod.O_CREAT | os_mod.O_TRUNC | o_bin,
+    ofd = _open(
+        out_dir + "/" + stem + ".out",
+        _OWR | _OCR | _OTR | _OB,
         0o644,
     )
-    os_mod.write(ofd, out_bytes)
-    os_mod.close(ofd)
-    os_mod._exit(0)
+    _write(ofd, out_bytes)
+    _close(ofd)
+    _exit(0)
 
 
 if __name__ == "__main__":
